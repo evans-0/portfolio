@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Case study: IoT cold-chain monitoring — G E Evans Devakrubakar</title>
+  <meta name="description" content="How I built and run the backend for a production IoT cold-chain monitoring system." />
+  <meta property="og:title" content="Case study: IoT cold-chain monitoring" />
+  <meta property="og:description" content="The code and infrastructure behind a production IoT cold-chain system, from my R&D internship at CAN Lab, Digital University Kerala." />
+  <meta property="og:type" content="article" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"/>
+  <script>
+    (function () {
+      var t;
+      try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #f7f6f2; --surface: #ffffff; --text: #1a1a1a; --muted: #5f625f;
+      --accent: #2d6a4f; --accent-strong: #1e4f38; --accent-light: #e8f4ef; --on-accent: #ffffff;
+      --border: #e0ded6; --chip: #f0eeea; --chip-text: #5c5f5c; --nav-bg: rgba(247,246,242,0.9);
+      --serif: 'DM Serif Display', Georgia, serif; --sans: 'DM Sans', system-ui, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, monospace;
+      color-scheme: light;
+    }
+    [data-theme="dark"] {
+      --bg: #0f1412; --surface: #161d1a; --text: #ecebe6; --muted: #a2a9a4;
+      --accent: #74c69d; --accent-strong: #95d5b2; --accent-light: rgba(116,198,157,0.13); --on-accent: #0f1412;
+      --border: #27312c; --chip: #212a26; --chip-text: #b4bab5; --nav-bg: rgba(15,20,18,0.88);
+      color-scheme: dark;
+    }
+    html { scroll-behavior: smooth; }
+    body { background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.7; }
+    ::selection { background: var(--accent); color: var(--on-accent); }
+
+    nav {
+      position: sticky; top: 0; z-index: 10;
+      display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+      padding: 0.8rem max(2rem, calc((100vw - 1100px) / 2 + 2rem)); background: var(--nav-bg);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .back { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--muted); text-decoration: none; font-size: 0.85rem; font-weight: 600; }
+    .back:hover { color: var(--accent); }
+    .back .name { font-family: var(--serif); font-weight: 400; font-size: 1.05rem; color: var(--text); }
+    .theme-toggle {
+      width: 36px; height: 36px; border-radius: 0.6rem; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; transition: border-color 0.2s, color 0.2s;
+    }
+    .theme-toggle:hover { border-color: var(--accent); color: var(--accent); }
+    .theme-toggle .icon-moon { display: none; }
+    [data-theme="dark"] .theme-toggle .icon-sun { display: none; }
+    [data-theme="dark"] .theme-toggle .icon-moon { display: block; }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+    article { max-width: 760px; margin: 0 auto; padding: 4rem 1.5rem 3rem; }
+    .kicker { font-size: 0.92rem; font-weight: 600; color: var(--accent); }
+    h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(2.1rem, 5vw, 3.1rem); line-height: 1.1; margin: 0.5rem 0 1rem; }
+    .lede { font-size: 1.08rem; color: var(--muted); max-width: 640px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.4rem 0 0; }
+    .meta span { font-family: var(--mono); font-size: 0.75rem; font-weight: 500; color: var(--accent); background: var(--accent-light); padding: 0.25rem 0.65rem; border-radius: 0.3rem; }
+
+    .numbers {
+      display: grid; grid-template-columns: repeat(3, 1fr); margin: 2.6rem 0 1rem;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 1rem;
+    }
+    .num { padding: 1.1rem 1.1rem 1rem; border-right: 1px solid var(--border); }
+    .num:last-child { border-right: none; }
+    .num b { display: block; font-family: var(--serif); font-weight: 400; font-size: 2rem; line-height: 1.2; color: var(--text); }
+    .num span { font-size: 0.85rem; line-height: 1.4; display: block; color: var(--muted); }
+
+    h2 { font-family: var(--serif); font-weight: 400; font-size: 1.65rem; margin: 3rem 0 0.9rem; display: flex; align-items: baseline; gap: 0.7rem; }
+    h2 .n { font-family: var(--mono); font-size: 0.8rem; font-weight: 500; color: var(--accent); }
+    h3 { font-size: 0.98rem; font-weight: 600; margin: 1.6rem 0 0.4rem; color: var(--text); }
+    p { margin: 0 0 1rem; color: var(--muted); font-size: 0.97rem; }
+    p strong, li strong { color: var(--text); font-weight: 600; }
+    ul.points { list-style: none; margin: 0 0 1rem; display: flex; flex-direction: column; gap: 0.55rem; }
+    ul.points li { position: relative; padding-left: 1.1rem; color: var(--muted); font-size: 0.95rem; }
+    ul.points li::before { content: ''; position: absolute; left: 0; top: 0.72em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+
+    .decisions { display: grid; gap: 0.9rem; margin-top: 0.4rem; }
+    .decision { background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1.1rem 1.3rem; }
+    .decision .tag { font-size: 0.82rem; font-weight: 600; color: var(--accent); }
+    .decision.cut .tag { color: var(--muted); }
+    .decision h4 { font-size: 0.98rem; font-weight: 600; margin: 0.2rem 0 0.35rem; color: var(--text); }
+    .decision p { margin: 0; font-size: 0.9rem; }
+
+    .aside { font-family: var(--serif); font-size: 1.3rem; line-height: 1.35; color: var(--text); margin: 2.2rem 0 1.4rem; }
+    .techs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+    .techs span { background: var(--chip); color: var(--chip-text); font-family: var(--mono); font-size: 0.75rem; font-weight: 500; padding: 0.22rem 0.6rem; border-radius: 0.25rem; }
+    .note { font-size: 0.8rem; color: var(--muted); border-top: 1px solid var(--border); margin-top: 3rem; padding-top: 1.2rem; }
+    .end { display: inline-flex; margin-top: 1.4rem; padding: 0.7rem 1.4rem; border-radius: 0.4rem; background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; font-size: 0.92rem; }
+    .end:hover { background: var(--accent-strong); }
+
+    @supports (corner-shape: squircle) {
+      .numbers, .decision, .end, .theme-toggle, .meta span, .techs span { corner-shape: squircle; }
+      .numbers { border-radius: 1.8rem; } .decision { border-radius: 1.4rem; } .end { border-radius: 0.9rem; } .theme-toggle { border-radius: 0.85rem; }
+      .meta span, .techs span { border-radius: 0.6rem; }
+    }
+    @media (max-width: 700px) {
+      nav { padding: 0.85rem 1.2rem; }
+      .back .name { display: none; }
+      article { padding: 2.6rem 1.2rem 2.5rem; }
+      .num { padding: 0.9rem 0.75rem; }
+      .num b { font-size: 1.45rem; }
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <a class="back" href="index.html#experience"><span aria-hidden="true">&larr;</span> <span class="name">G E Evans</span> <span>Back to portfolio</span></a>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode">
+      <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8 6 18M18 6l1.8-1.8"/></svg>
+      <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11z"/></svg>
+    </button>
+  </nav>
+
+  <article>
+    <p class="kicker">Case study · R&amp;D Intern, CAN Lab, Digital University Kerala</p>
+    <h1>Keeping a cold chain honest</h1>
+    <p class="lede">I build and run the server for a production IoT system that monitors a client's cold chain, from fixed units to vehicles on the road. This is how the server side works.</p>
+    <div class="meta"><span>July 2026 – Present</span><span>CAN Lab, DUK</span><span>In production</span></div>
+
+    <div class="numbers" role="list" aria-label="Key numbers">
+      <div class="num" role="listitem"><b>1,179</b><span>automated tests</span></div>
+      <div class="num" role="listitem"><b>93</b><span>API endpoints</span></div>
+      <div class="num" role="listitem"><b>0</b><span>readings lost in a live region move</span></div>
+    </div>
+
+    <h2><span class="n" aria-hidden="true">§1</span>The problem</h2>
+    <p>Sensors were reporting temperatures, but into a spreadsheet. When the cold chain broke, nobody saw it until stock had already spoiled. The job was a server and dashboard people could trust to flag real problems early, and to stay quiet about everything else.</p>
+
+    <h2><span class="n" aria-hidden="true">§2</span>Constraints</h2>
+    <p>Cellular modems on poor networks queue readings and send them late. The users aren't technical. It runs on a small server and free plans, with maps only from commercial providers used within their licence terms. And it's in production, so nothing can go down.</p>
+
+    <h2><span class="n" aria-hidden="true">§3</span>What I built on the server</h2>
+    <h3>Readings that survive bad networks</h3>
+    <p>I moved the system from Google Sheets to <strong>Flask and PostgreSQL on AWS</strong> (EC2 and RDS, behind nginx and gunicorn). Modems often send readings late, so every reading keeps the <strong>device's own timestamp</strong> as its time, not the moment it arrives. If the database is unreachable, incoming readings go into an <strong>on-disk queue</strong> and replay automatically once it's back. The server issues each device its own API key and serves config and firmware updates over the air. The telemetry endpoint is deliberately never rate-limited, so a slow modem catching up is never turned away.</p>
+
+    <h3>Alerts people can trust</h3>
+    <ul class="points">
+      <li>A temperature has to stay high for <strong>several readings in a row</strong> before it alarms, so a normal defrost cycle doesn't set it off.</li>
+      <li>A unit that's warm with mains power on was <strong>switched off on purpose</strong>. That gets its own "not operational" state instead of a critical alert.</li>
+      <li>The system infers whether a compartment is <strong>empty or loaded</strong> from how its temperature behaves, and doesn't judge empty ones.</li>
+      <li>A <strong>power cut</strong> is kept separate from a <strong>low battery</strong>.</li>
+      <li>Alerts arrive as Web Push notifications.</li>
+    </ul>
+
+    <h3>Trip replay and tamper detection</h3>
+    <p>Trip replay shows a vehicle's temperature and location together. Access events that happen away from approved locations are <strong>flagged as possible tampering</strong>. A "possible sites" view suggests new locations from repeated stops, and a person confirms each one before it counts. Distance is measured as straight lines between GPS readings, so it costs no map-provider calls, and parked GPS drift is filtered out: a move only counts once the vehicle is 100 m from where it stood.</p>
+
+    <h3>An AI assistant built on tool calling <span style="font-weight:400;color:var(--muted)">(in trial)</span></h3>
+    <p>Users ask in plain words, like <em>"how did the fleet do last week?"</em> or <em>"any power cuts since yesterday?"</em>. The AI only picks one of a few fixed lookups, and the answer is assembled from the dashboard's own data. It also answers movement questions (distance, trips and stops) and gives per-vehicle and per-site overviews for managers.</p>
+    <p>It has per-person hourly limits, a request queue with retry-after handling, feedback ratings and a review history.</p>
+
+    <h3>Moving regions without losing a reading</h3>
+    <p>I moved the live system to another AWS region, with backups and <strong>no lost readings</strong>. Replacing a device keeps that location's history across the swap.</p>
+
+    <h3>Testing and hardening</h3>
+    <p>The codebase has <strong>1,179 automated tests</strong> and four role-based portals, and the public server is hardened against constant bot scanning.</p>
+
+    <h2><span class="n" aria-hidden="true">§4</span>Key decisions</h2>
+    <div class="decisions">
+      <div class="decision cut"><span class="tag">Not shipped</span><h4>Predictive alerts</h4><p>I backtested a battery-life forecast and a "cooling getting weaker" alert on six weeks of real readings. Both were too noisy to trust, so I didn't ship them.</p></div>
+      <div class="decision"><span class="tag">Chosen</span><h4>The AI reads only the question</h4><p>It picks a fixed lookup, and answers are built from the dashboard's own data, so it can't invent numbers and no device data goes to the AI service.</p></div>
+    </div>
+
+    <h2><span class="n" aria-hidden="true">§5</span>Results</h2>
+    <ul class="points">
+      <li>Running in production with devices live in the field.</li>
+      <li><strong>93 API endpoints</strong> and <strong>1,179 automated tests</strong>.</li>
+      <li>A region move in production with no lost readings.</li>
+    </ul>
+
+    <h2><span class="n" aria-hidden="true">§6</span>What's next</h2>
+    <ul class="points">
+      <li>A fleet status timeline and a compliance report.</li>
+      <li>Widening the assistant beyond the trial.</li>
+    </ul>
+
+    <p class="aside">The lesson: an alert nobody trusts is worse than no alert.</p>
+    <div class="techs"><span>Python</span><span>Flask</span><span>PostgreSQL</span><span>AWS EC2/RDS</span><span>nginx</span><span>gunicorn</span><span>Valkey</span><span>Web Push</span><span>IoT/OTA</span><span>LLM tool-calling</span></div>
+
+    <p class="note">Client details are left out on purpose.</p>
+    <a class="end" href="index.html#experience">&larr; Back to portfolio</a>
+  </article>
+
+  <script>
+    (function () {
+      var root = document.documentElement, btn = document.getElementById('themeToggle');
+      function sync() { btn.setAttribute('aria-label', root.getAttribute('data-theme') === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'); }
+      sync();
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('theme', next); } catch (e) {}
+        sync();
+      });
+    })();
+  </script>
+</body>
+</html>
